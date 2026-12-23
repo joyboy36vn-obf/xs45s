@@ -39,31 +39,21 @@ auto_enabled = True
 
 
 # ============================================================
-# XỬ LÝ SỐ PHIÊN (ĐUÔI 0323)
+# XỬ LÝ SỐ PHIÊN
 # ============================================================
 def tach_so_phien(turn_str: str) -> str:
-    """
-    '23/12/2026-0323' -> '0323'
-    '0323' -> '0323'
-    """
     if not turn_str:
         return "?"
     s = str(turn_str).strip()
-    # Ưu tiên phần sau dấu gạch cuối cùng: 23/12/2026-0323 -> 0323
     if "-" in s:
         tail = s.rsplit("-", 1)[-1].strip()
         if tail.isdigit():
             return tail
-    # Nếu không có gạch, lấy cụm số cuối
     m = re.search(r"(\d+)$", s)
     return m.group(1) if m else s
 
 
 def tang_so_phien(turn_str: str) -> str:
-    """
-    '23/12/2026-0323' -> '0324'
-    '0323' -> '0324'
-    """
     tail = tach_so_phien(turn_str)
     if tail.isdigit():
         width = len(tail)
@@ -137,8 +127,8 @@ def parse_session(t):
     if len(gdb_digits) < 2:
         return None
     return {
-        "turn_num": turn_num,            # '0323' (số đuôi)
-        "turn_raw": raw_turn,            # '23/12/2026-0323'
+        "turn_num": turn_num,
+        "turn_raw": raw_turn,
         "gdb": gdb_digits,
         "de": gdb_digits[-2:],
         "cang_3_thuc_te": gdb_digits[-3:] if len(gdb_digits) >= 3 else "",
@@ -251,6 +241,7 @@ def tao_dan_de(history_list):
     score_de = tinh_score_de(history_list)
     ranked_de = sorted(score_de.items(), key=lambda kv: (-kv[1], kv[0]))
     de_nums = [num for num, _ in ranked_de]
+
     with current_dande_lock:
         dan_dang_dung = current_dande
     if dan_dang_dung is None:
@@ -286,7 +277,6 @@ def them_lich_su_du_doan(turn_num, dan_list):
 
 
 def cap_nhat_ket_qua_lich_su(turn_num, de_thuc_te):
-    """Khớp phiên về với dự đoán đã lưu (turn_num là số đuôi vd 0323)."""
     with prediction_history_lock:
         for entry in reversed(prediction_history):
             if entry["turn"] == turn_num and entry["hit"] is None:
@@ -299,7 +289,6 @@ def cap_nhat_ket_qua_lich_su(turn_num, de_thuc_te):
 
 
 def doi_chieu_bu(history_list):
-    """Đối chiếu bù các phiên đã có kết quả nhưng chưa khớp trong lịch sử."""
     de_by_turn = {x["turn_num"]: x["de"] for x in history_list}
     with prediction_history_lock:
         for entry in prediction_history:
@@ -323,7 +312,7 @@ def thread_theo_doi():
         try:
             sess = goi_api_lay_phien()
             if sess:
-                turn = sess["turn_num"]  # '0323'
+                turn = sess["turn_num"]
                 is_new = False
                 with history_lock:
                     if turn not in history_map:
@@ -333,7 +322,6 @@ def thread_theo_doi():
                     history_list = lay_history_list()
                     print(f"[NEW] Phiên {turn} | ĐB {sess['gdb']} | Đề {sess['de']} | Tổng: {len(history_list)}")
 
-                    # Đối chiếu phiên vừa về với dự đoán trước đó
                     cap_nhat_ket_qua_lich_su(turn, sess["de"])
                     doi_chieu_bu(history_list)
 
@@ -345,7 +333,7 @@ def thread_theo_doi():
                     if len(history_list) >= 3 and auto_enabled:
                         try:
                             dan_list = tao_dan_de(history_list)
-                            next_turn = tang_so_phien(turn)  # '0324'
+                            next_turn = tang_so_phien(turn)
                             with pending_lock:
                                 pending_prediction = {"dan_list": dan_list,
                                                       "for_turn": next_turn}
@@ -428,7 +416,7 @@ def api_lichsu():
 
 
 # ============================================================
-# GIAO DIỆN WEB
+# GIAO DIỆN WEB (giữ nguyên HTML như file gốc của bạn)
 # ============================================================
 INDEX_HTML = r"""
 <!DOCTYPE html>
@@ -520,14 +508,9 @@ INDEX_HTML = r"""
     background: linear-gradient(135deg, #ffd700, #ff8c00);
     color: #000;
   }
-  .btn-copy-alt {
-    background: rgba(255,255,255,0.12); color: #fff;
-  }
+  .btn-copy-alt { background: rgba(255,255,255,0.12); color: #fff; }
   .btn-copy-alt:hover { background: rgba(255,255,255,0.2); box-shadow: none; }
-  .toast {
-    font-size: 13px; color: #4ade80; font-weight: 700;
-    opacity: 0; transition: opacity 0.3s;
-  }
+  .toast { font-size: 13px; color: #4ade80; font-weight: 700; opacity: 0; transition: opacity 0.3s; }
   .toast.show { opacity: 1; }
 </style>
 </head>
@@ -757,12 +740,25 @@ def index():
 
 
 # ============================================================
-# CHẠY
+# KHỞI ĐỘNG THREAD POLLING (chạy cả trên Render/Gunicorn)
 # ============================================================
+_thread_started = False
+
+def _start_background():
+    global _thread_started
+    if _thread_started:
+        return
+    _thread_started = True
+    t = threading.Thread(target=thread_theo_doi, daemon=True)
+    t.start()
+    print("🚀 Thread polling đã khởi động")
+
+# Gọi ngay ở cấp module — Gunicorn sẽ chạy dòng này khi import app
+_start_background()
+
+
 if __name__ == "__main__":
     if not HAS_CURL_CFFI:
         print("⚠️ Chưa cài curl_cffi (có thể bị 403). Cài: pip install curl_cffi")
-    t = threading.Thread(target=thread_theo_doi, daemon=True)
-    t.start()
     print("🚀 Web bot JOYBOY36 chạy tại http://0.0.0.0:5000")
     app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)
