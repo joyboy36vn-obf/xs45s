@@ -39,7 +39,7 @@ auto_enabled = True
 
 
 # ============================================================
-# XỬ LÝ SỐ PHIÊN
+# XỬ LÝ SỐ PHIÊN (ĐUÔI 0323)
 # ============================================================
 def tach_so_phien(turn_str: str) -> str:
     if not turn_str:
@@ -163,13 +163,16 @@ def goi_api_lay_phien():
                 if HAS_CURL_CFFI and attempt < 2:
                     time.sleep(random.uniform(0.5, 1.5))
                     continue
+                print("[API] 403 Forbidden (IP bị chặn)", flush=True)
                 return None
             r.raise_for_status()
             data = r.json()
             if not data.get("success") or data.get("code") != 0:
+                print(f"[API] Trả về không hợp lệ: code={data.get('code')}", flush=True)
                 return None
             return parse_session(data.get("t"))
-        except Exception:
+        except Exception as e:
+            print(f"[API] Lỗi lần {attempt+1}: {e}", flush=True)
             if attempt < 2:
                 time.sleep(random.uniform(0.5, 1.5))
                 continue
@@ -241,7 +244,6 @@ def tao_dan_de(history_list):
     score_de = tinh_score_de(history_list)
     ranked_de = sorted(score_de.items(), key=lambda kv: (-kv[1], kv[0]))
     de_nums = [num for num, _ in ranked_de]
-
     with current_dande_lock:
         dan_dang_dung = current_dande
     if dan_dang_dung is None:
@@ -351,11 +353,12 @@ def thread_theo_doi():
 # KHỞI ĐỘNG THREAD (CHẮC CHẮN CHẠY TRÊN GUNICORN/RENDER)
 # ============================================================
 _thread_started = False
-_thread_lock = threading.Lock()
+_thread_start_lock = threading.Lock()
+
 
 def _start_background():
     global _thread_started
-    with _thread_lock:
+    with _thread_start_lock:
         if _thread_started:
             return
         _thread_started = True
@@ -364,11 +367,10 @@ def _start_background():
     print("🚀 Đã khởi động thread polling (Render/Gunicorn)", flush=True)
 
 
-# 1) Khởi động ngay khi module được import (Gunicorn import app)
+# Gọi ngay khi Gunicorn import module app
 _start_background()
 
 
-# 2) Đảm bảo chạy lại nếu vì lý do gì đó thread chưa bật
 @app.before_request
 def _ensure_thread_before_request():
     _start_background()
@@ -536,9 +538,14 @@ INDEX_HTML = r"""
     background: linear-gradient(135deg, #ffd700, #ff8c00);
     color: #000;
   }
-  .btn-copy-alt { background: rgba(255,255,255,0.12); color: #fff; }
+  .btn-copy-alt {
+    background: rgba(255,255,255,0.12); color: #fff;
+  }
   .btn-copy-alt:hover { background: rgba(255,255,255,0.2); box-shadow: none; }
-  .toast { font-size: 13px; color: #4ade80; font-weight: 700; opacity: 0; transition: opacity 0.3s; }
+  .toast {
+    font-size: 13px; color: #4ade80; font-weight: 700;
+    opacity: 0; transition: opacity 0.3s;
+  }
   .toast.show { opacity: 1; }
 </style>
 </head>
