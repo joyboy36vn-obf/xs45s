@@ -257,14 +257,14 @@ def cap_nhat_dande(sess):
         return
     de_thuc_te = sess["de"]
     if de_thuc_te in old:
-        print(f"[DÀN ĐỀ] Phiên {sess['turn_num']} TRÚNG -> giữ nguyên dàn {len(old)} số")
+        print(f"[DÀN ĐỀ] Phiên {sess['turn_num']} TRÚNG -> giữ nguyên dàn {len(old)} số", flush=True)
         return
     old_set = set(old)
     all_100 = [f"{i:02d}" for i in range(100)]
     new_dan = sorted([x for x in all_100 if x not in old_set])
     with current_dande_lock:
         current_dande = new_dan
-    print(f"[DÀN ĐỀ] Phiên {sess['turn_num']} TRƯỢT -> đổi sang dàn {len(new_dan)} số ngoài")
+    print(f"[DÀN ĐỀ] Phiên {sess['turn_num']} TRƯỢT -> đổi sang dàn {len(new_dan)} số ngoài", flush=True)
 
 
 def them_lich_su_du_doan(turn_num, dan_list):
@@ -283,7 +283,7 @@ def cap_nhat_ket_qua_lich_su(turn_num, de_thuc_te):
                 entry["de_thuc_te"] = de_thuc_te
                 entry["hit"] = de_thuc_te in entry["dan_list"]
                 print(f"[ĐỐI CHIẾU] Phiên {turn_num} | Đề {de_thuc_te} -> "
-                      f"{'TRÚNG' if entry['hit'] else 'TRƯỢT'}")
+                      f"{'TRÚNG' if entry['hit'] else 'TRƯỢT'}", flush=True)
                 return True
     return False
 
@@ -308,6 +308,7 @@ def lay_history_list():
 # ============================================================
 def thread_theo_doi():
     global pending_prediction
+    print("🔄 Thread polling bắt đầu chạy...", flush=True)
     while True:
         try:
             sess = goi_api_lay_phien()
@@ -320,7 +321,7 @@ def thread_theo_doi():
                         is_new = True
                 if is_new:
                     history_list = lay_history_list()
-                    print(f"[NEW] Phiên {turn} | ĐB {sess['gdb']} | Đề {sess['de']} | Tổng: {len(history_list)}")
+                    print(f"[NEW] Phiên {turn} | ĐB {sess['gdb']} | Đề {sess['de']} | Tổng: {len(history_list)}", flush=True)
 
                     cap_nhat_ket_qua_lich_su(turn, sess["de"])
                     doi_chieu_bu(history_list)
@@ -338,12 +339,39 @@ def thread_theo_doi():
                                 pending_prediction = {"dan_list": dan_list,
                                                       "for_turn": next_turn}
                             them_lich_su_du_doan(next_turn, dan_list)
-                            print(f"[DỰ ĐOÁN] Phiên {next_turn} | Dàn {len(dan_list)} số")
+                            print(f"[DỰ ĐOÁN] Phiên {next_turn} | Dàn {len(dan_list)} số", flush=True)
                         except Exception as e:
-                            print("Lỗi dự đoán:", e)
+                            print("Lỗi dự đoán:", e, flush=True)
         except Exception as e:
-            print("Lỗi thread:", e)
+            print("Lỗi thread:", e, flush=True)
         time.sleep(3)
+
+
+# ============================================================
+# KHỞI ĐỘNG THREAD (CHẮC CHẮN CHẠY TRÊN GUNICORN/RENDER)
+# ============================================================
+_thread_started = False
+_thread_lock = threading.Lock()
+
+def _start_background():
+    global _thread_started
+    with _thread_lock:
+        if _thread_started:
+            return
+        _thread_started = True
+    t = threading.Thread(target=thread_theo_doi, daemon=True)
+    t.start()
+    print("🚀 Đã khởi động thread polling (Render/Gunicorn)", flush=True)
+
+
+# 1) Khởi động ngay khi module được import (Gunicorn import app)
+_start_background()
+
+
+# 2) Đảm bảo chạy lại nếu vì lý do gì đó thread chưa bật
+@app.before_request
+def _ensure_thread_before_request():
+    _start_background()
 
 
 # ============================================================
@@ -416,7 +444,7 @@ def api_lichsu():
 
 
 # ============================================================
-# GIAO DIỆN WEB (giữ nguyên HTML như file gốc của bạn)
+# GIAO DIỆN WEB
 # ============================================================
 INDEX_HTML = r"""
 <!DOCTYPE html>
@@ -737,24 +765,6 @@ setInterval(fetchState, 3000);
 @app.route("/")
 def index():
     return render_template_string(INDEX_HTML)
-
-
-# ============================================================
-# KHỞI ĐỘNG THREAD POLLING (chạy cả trên Render/Gunicorn)
-# ============================================================
-_thread_started = False
-
-def _start_background():
-    global _thread_started
-    if _thread_started:
-        return
-    _thread_started = True
-    t = threading.Thread(target=thread_theo_doi, daemon=True)
-    t.start()
-    print("🚀 Thread polling đã khởi động")
-
-# Gọi ngay ở cấp module — Gunicorn sẽ chạy dòng này khi import app
-_start_background()
 
 
 if __name__ == "__main__":
